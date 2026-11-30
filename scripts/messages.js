@@ -9,7 +9,7 @@
     "system": "跟随系统",
     "slate": "深岩蓝",
     "coal": "暖石炭",
-    "obsidian": "原生曜黑",
+    "obsidian": "曜石黑",
     "frost": "薄霜青",
     "paper": "暖原纸",
     "flat": "2D 模型阵列",

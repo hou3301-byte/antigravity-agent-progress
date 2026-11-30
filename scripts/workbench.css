@@ -21,6 +21,7 @@
   --wb-accent: #e8ac80;
 }
 :root[data-agy-workbench-theme="obsidian"] {
+  color-scheme: dark !important;
   --wb-canvas: #101010;
   --wb-sidebar: #141414;
   --wb-surface: #1a1a1a;
@@ -29,10 +30,6 @@
   --wb-muted: #9a9a9a;
   --wb-line: #2f2f2f;
   --wb-accent: #68a8f0;
-  --wb-seam: color-mix(in srgb, var(--wb-line) 70%, transparent);
-  --wb-edge: #ffffff12;
-  --wb-surface-fill: linear-gradient(150deg, color-mix(in srgb, var(--wb-surface) 90%, var(--wb-text)), var(--wb-surface) 35%);
-  --wb-surface-depth: 0 18px 52px #00000066, inset 0 1px 0 var(--wb-edge);
 }
 :root[data-agy-workbench-theme="frost"] {
   color-scheme: light !important;
@@ -56,7 +53,7 @@
   --wb-line: #d7cbbb;
   --wb-accent: #884631;
 }
-:root[data-agy-workbench-theme]:not([data-agy-workbench-theme="obsidian"]) {
+:root[data-agy-workbench-theme] {
   --wb-seam: color-mix(in srgb, var(--wb-line) 70%, transparent);
   --wb-edge: light-dark(#ffffffb5, #ffffff12);
   --wb-surface-fill: linear-gradient(150deg, color-mix(in srgb, var(--wb-surface) 90%, var(--wb-text)), var(--wb-surface) 35%);
@@ -75,12 +72,14 @@
   --secondary-foreground: var(--wb-text) !important;
   --muted: var(--wb-raised) !important;
   --muted-foreground: var(--wb-muted) !important;
+  --placeholder: var(--wb-muted) !important;
   --card: var(--wb-surface) !important;
   --card-border: var(--wb-line) !important;
   --glass: var(--wb-surface) !important;
   --glass-border: var(--wb-line) !important;
   --glass-highlight: transparent !important;
   --border: var(--wb-line) !important;
+  --ring: var(--wb-accent) !important;
   --link: var(--wb-accent) !important;
   --onyx-frame: var(--wb-line) !important;
   --onyx-well: var(--wb-sidebar) !important;
@@ -89,20 +88,26 @@
   --onyx-key: var(--wb-raised) !important;
   --editor-code-block-background: var(--wb-surface) !important;
 }
-:root[data-agy-workbench-theme]:not([data-agy-workbench-theme="obsidian"]) [data-testid="user-message-bubble"] {
+:root[data-agy-workbench-theme] [data-testid="user-message-bubble"] {
   border-color: var(--wb-line);
   background: linear-gradient(145deg, var(--wb-raised), var(--wb-surface));
   box-shadow: inset 0 1px 0 var(--wb-edge);
 }
-:root[data-agy-workbench-theme]:not([data-agy-workbench-theme="obsidian"]) [data-testid="changed-files-card-header"] {
+:root[data-agy-workbench-theme] [data-testid="changed-files-card-header"] {
   border-color: var(--wb-line);
   background: var(--wb-surface);
 }
-:root[data-agy-workbench-theme]:not([data-agy-workbench-theme="obsidian"]) [data-testid="agent-input-box"] .surface-composer-card {
+:root[data-agy-workbench-theme] [data-testid="agent-input-box"] .surface-composer-card {
   background: var(--wb-surface-fill);
+  border-color: var(--wb-line) !important;
   box-shadow: inset 0 1px 0 var(--wb-edge);
 }
-:root[data-agy-workbench-theme]:not([data-agy-workbench-theme="obsidian"]) [data-testid="home-greeting"] .home-greeting-title {
+:root[data-agy-workbench-theme] [data-testid="agent-input-box"] .surface-composer-card:focus-within {
+  border-color: color-mix(in srgb, var(--wb-accent) 55%, var(--wb-line)) !important;
+  outline: none !important;
+  box-shadow: inset 0 1px 0 var(--wb-edge), 0 0 0 1px color-mix(in srgb, var(--wb-accent) 28%, transparent) !important;
+}
+:root[data-agy-workbench-theme] [data-testid="home-greeting"] .home-greeting-title {
   font-family: "Songti SC", "Noto Serif CJK SC", Georgia, serif;
   letter-spacing: -.025em;
 }
@@ -110,10 +115,10 @@
   box-shadow: 0 29px 36px -24px color-mix(in srgb, var(--wb-accent) 62%, transparent),
     0 44px 64px -32px color-mix(in srgb, var(--wb-accent) 38%, transparent);
 }
-:root[data-agy-workbench-theme]:not([data-agy-workbench-theme="obsidian"]) [data-testid="conversation-row-sidebar"][data-selected="true"] {
+:root[data-agy-workbench-theme] [data-testid="conversation-row-sidebar"][data-selected="true"] {
   box-shadow: inset 2px 0 0 color-mix(in srgb, var(--wb-accent) 74%, var(--wb-raised));
 }
-:root[data-agy-workbench-theme]:not([data-agy-workbench-theme="obsidian"]) [data-hover-card-popup].surface-glass {
+:root[data-agy-workbench-theme] [data-hover-card-popup].surface-glass {
   background: var(--wb-surface-fill);
   box-shadow: var(--wb-surface-depth);
 }
