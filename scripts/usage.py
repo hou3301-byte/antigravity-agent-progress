@@ -18,11 +18,14 @@ POOL_LABELS = {"gemini": "Gemini", "argon": "Gemini 4 Argon", "carbon": "Gemini 
 CASCADE_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 METRICS = ("speed", "ttft", "average_speed", "tokens", "cache", "remaining")
 SECTIONS = ("quota", "metrics")
-DEFAULT_LAYOUT = {"metrics": list(METRICS), "hidden": ["average_speed"], "sections": list(SECTIONS)}
+QUOTA_WINDOWS = ("min", "5h", "weekly")
+DEFAULT_LAYOUT = {"metrics": list(METRICS), "hidden": ["average_speed"], "sections": list(SECTIONS), "quota_window": "min"}
 
 
 def valid_layout(value):
     if not isinstance(value, dict) or set(value) != DEFAULT_LAYOUT.keys():
+        return False
+    if value["quota_window"] not in QUOTA_WINDOWS:
         return False
     for key, available in (("metrics", METRICS), ("hidden", METRICS), ("sections", SECTIONS)):
         items = value[key]
@@ -37,6 +40,8 @@ def load_layout(path):
     try:
         with path.open(encoding="utf-8") as stream:
             value = json.loads(stream.read(2048))
+        if isinstance(value, dict) and "quota_window" not in value:
+            value = {**value, "quota_window": DEFAULT_LAYOUT["quota_window"]}
         if valid_layout(value):
             return value
     except (OSError, ValueError):

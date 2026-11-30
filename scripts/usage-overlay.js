@@ -89,8 +89,36 @@
     for (const key of layout.sections) sections.append(key === 'quota' ? quotaSection : metricSection);
   }
 
+  function updateTrigger(buckets) {
+    const usable = (buckets || []).filter(bucket => !bucket.stale);
+    const preference = layout?.quota_window;
+    const matched = preference && preference !== 'min'
+      ? usable.filter(bucket => bucket.window === preference) : usable;
+    const target = matched.length ? matched : usable;
+    const label = target.length ? `${t('quota')} ${formatPct(Math.min(...target.map(bucket => bucket.remaining)))}` : t('quota');
+    if (trigger.textContent !== label) trigger.textContent = label;
+  }
+
   function renderEditor(focus) {
     layoutEditor.replaceChildren();
+    const triggerGroup = element('div', '', 'agy-usage-options');
+    const triggerRow = element('div', '', 'agy-usage-option');
+    const triggerSelect = element('select', '', 'agy-usage-select');
+    triggerSelect.setAttribute('aria-label', t('quotaTriggerWindow'));
+    for (const [value, text] of [['min', t('quotaWindowMin')], ['5h', t('fiveHours')], ['weekly', t('weekly')]]) {
+      const option = element('option', text);
+      option.value = value;
+      triggerSelect.append(option);
+    }
+    triggerSelect.value = layout.quota_window || 'min';
+    triggerSelect.addEventListener('change', () => {
+      layout.quota_window = triggerSelect.value;
+      pending = JSON.stringify(layout);
+      updateTrigger(snapshot?.buckets);
+    });
+    triggerRow.append(element('span', t('quotaTriggerWindow')), triggerSelect);
+    triggerGroup.append(triggerRow);
+    layoutEditor.append(triggerGroup);
     for (const [key, title] of [['sections', t('sectionOrder')], ['metrics', t('metricOrder')]]) {
       const list = element('div', '', 'agy-usage-options');
       list.append(element('h4', title));
@@ -350,9 +378,7 @@
         signature = nextSignature;
         dirty = true;
         if (panel.matches(':popover-open')) render();
-        const usable = (next?.buckets || []).filter(bucket => !bucket.stale);
-        const label = usable.length ? `${t('quota')} ${formatPct(Math.min(...usable.map(bucket => bucket.remaining)))}` : t('quota');
-        if (trigger.textContent !== label) trigger.textContent = label;
+        updateTrigger(next?.buckets);
         const context = next?.session?.context;
         const fill = context ? 100 * context.used / context.limit : 0;
         const amount = context ? formatPct(fill) : '—';

@@ -132,9 +132,13 @@ class UsageTest(unittest.TestCase):
             self.assertIs(usage.transcript_totals(path, cached), cached)
             path = Path(tmp) / "usage-layout.json"
             self.assertEqual(usage.load_layout(path), usage.DEFAULT_LAYOUT)
-            layout = {**usage.DEFAULT_LAYOUT, "hidden": ["ttft"], "sections": ["metrics", "quota"]}
+            layout = {**usage.DEFAULT_LAYOUT, "hidden": ["ttft"], "sections": ["metrics", "quota"], "quota_window": "5h"}
             self.assertTrue(usage.valid_layout(layout))
             usage.save_layout(path, layout)
             self.assertEqual(usage.load_layout(path), layout)
+            self.assertFalse(usage.valid_layout({**layout, "quota_window": "monthly"}))
+            legacy = {k: v for k, v in layout.items() if k != "quota_window"}
+            usage.save_layout(path, legacy)
+            self.assertEqual(usage.load_layout(path), {**legacy, "quota_window": "min"})
             self.assertFalse(usage.valid_layout({**layout, "hidden": ["ttft", "ttft"]}))
             self.assertFalse(usage.valid_layout({**layout, "hidden": [{"unsafe": True}]}))

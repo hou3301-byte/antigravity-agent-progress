@@ -38,6 +38,7 @@ class WorkbenchTest(unittest.TestCase):
             "id": fourth, "name": "Too deep", "parent": third,
         }]}))
         self.assertFalse(workbench.valid_preferences({**value, "projects": {"project-1": {"folder": fourth, "name": "My project"}}}))
+        self.assertTrue(workbench.valid_preferences({**defaults, "theme": "obsidian"}))
 
     def test_turn_diff_looks_up_an_existing_turn_file_by_index(self):
         endpoint = (11, 22, "local-token")

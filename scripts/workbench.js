@@ -94,7 +94,7 @@
     controls[key] = node;
     container.append(field(t(label), node));
   }
-  select('theme', ['system', 'slate', 'coal', 'frost', 'paper'].map(key => [key, t(key)]));
+  select('theme', ['system', 'slate', 'coal', 'obsidian', 'frost', 'paper'].map(key => [key, t(key)]));
   select('picker', ['flat', 'keys', 'native'].map(key => [key, t(key)]));
   toggle('glow', appearance);
   select('pet', ['off', 'rover', 'finch', 'sprout'].map(key => [key, t(key)]));
@@ -408,7 +408,7 @@
     root.dataset.agyWorkbenchTheme = preferences.theme === 'system' ? (system.matches ? 'slate' : 'frost') : preferences.theme;
     root.dataset.agyWorkbenchPicker = preferences.picker;
     root.toggleAttribute('data-agy-workbench-glow', preferences.glow);
-    const dark = ['slate', 'coal'].includes(root.dataset.agyWorkbenchTheme);
+    const dark = ['slate', 'coal', 'obsidian'].includes(root.dataset.agyWorkbenchTheme);
     const signature = `${preferences.pet}:${preferences.prop}:${dark}`;
     if (sprite.dataset.signature !== signature) {
       sprite.dataset.signature = signature;
