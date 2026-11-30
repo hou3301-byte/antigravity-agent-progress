@@ -12,7 +12,7 @@ DEFAULT = {
     "theme": "system", "picker": "flat", "glow": False,
     "pet": "off", "prop": 0, "partitions": False, "folders": [], "projects": {},
 }
-PREFERENCES = {"theme": ("system", "slate", "coal", "paper", "frost"),
+PREFERENCES = {"theme": ("system", "slate", "coal", "obsidian", "paper", "frost"),
                "picker": ("flat", "keys", "native"), "pet": PETS}
 FOLDER_ID = re.compile(r"[a-f0-9-]{36}")
 

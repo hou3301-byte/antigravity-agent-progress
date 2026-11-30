@@ -147,6 +147,17 @@
 .agy-usage-option { display: flex; align-items: center; gap: 4px; margin-top: 3px; }
 .agy-usage-option > :first-child { flex: 1; display: flex; align-items: center; gap: 5px; }
 .agy-usage-option input { accent-color: var(--usage-accent); }
+.agy-usage-select {
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--usage-line);
+  border-radius: 5px;
+  background: var(--usage-surface);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.agy-usage-select:hover { background: var(--usage-hover); }
 .agy-usage-options { margin-block: 8px; }
 .agy-usage-panel button {
   display: grid;
@@ -163,4 +174,4 @@
 }
 .agy-usage-panel button:disabled { opacity: .35; cursor: default; }
 .agy-usage-panel button:not(:disabled):hover, .agy-usage-trigger:hover { background: var(--usage-hover); }
-:is(.agy-usage-trigger, .agy-usage-panel :is(button, input, summary)):focus-visible { outline: 2px solid var(--usage-accent); }
+:is(.agy-usage-trigger, .agy-usage-panel :is(button, input, select, summary)):focus-visible { outline: 2px solid var(--usage-accent); }
