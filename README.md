@@ -2,7 +2,7 @@
 
 在 Antigravity 桌面版的原聊天中查看 Agent 的阶段汇报、任务进度、工具调用和耗时。「Antigravity 中文」启动入口还提供五套配色、模型周期表、上下文试管和项目工作台。
 
-当前正式版 [v0.8.1](https://github.com/hou3301-byte/antigravity-agent-progress/releases/tag/v0.8.1) · [最新发布说明](https://github.com/hou3301-byte/antigravity-agent-progress/releases/latest)
+当前正式版 [v0.8.2](https://github.com/hou3301-byte/antigravity-agent-progress/releases/tag/v0.8.2) · [最新发布说明](https://github.com/hou3301-byte/antigravity-agent-progress/releases/latest)
 
 ![Antigravity 桌面版任务卡与工具计时示例](assets/execution-preview.png)
 
@@ -65,7 +65,7 @@
 
 点对话顶栏的「工作台」切换配色或模型选择器样式。开启「在侧栏显示分区」后，可以建立最多三级分区，并把项目分配到分区。工作台也可打开原生斜杠指令、侧栏浏览器或本地文件预览。输入框为空时，可通过工作台或对话区的 **Option + 右键**插入 `/btw`。
 
-想使用接近 Antigravity 原生纯黑风格的深色界面时，可在工作台选择「曜石黑」，工作台、进度卡、用量面板与原生控件会自动保持深色一致。
+在工作台选择「曜石黑」可启用纯黑配色。即使 Antigravity 原生外观设为浅色，按钮、输入框、进度卡和用量面板也会使用匹配的深色样式。选择「跟随系统」可恢复原生控件的外观。
 
 ### 上下文与额度
 
@@ -88,6 +88,8 @@ bash "$HOME/.gemini/config/antigravity-agent-progress-install/upgrade.sh"
 项目级安装的入口位于项目内的 `.agents/antigravity-agent-progress-install/upgrade.sh`。升级时保留原安装范围。更新后按 **⌘Q** 退出，并重新打开「Antigravity 中文」。如果安装提示进度插件未登记或已修改，先按提示备份并移走对应目录，再重新安装。
 
 从 v0.8.0 升级时，已有用量布局会保留，新增的右上角额度选项默认使用「自动（最低剩余）」。
+
+从 v0.8.1 升级时，已选择「原生曜黑」的用户会自动切换到同一配色的新名称「曜石黑」。
 
 以前只装插件的用户，可以在上面的固定安装命令中把 `| bash` 换成 `| bash -s -- --full`，安装工作台、模型周期表和额度面板所需的中文启动入口。
 

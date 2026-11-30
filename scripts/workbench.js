@@ -399,44 +399,57 @@
     return canvas;
   }
 
+  const themeClasses = new Map([
+    [root, ['dark', 'light']],
+    [document.body, ['dark', 'theme-dark', 'theme-light']],
+  ]);
   let nativeTheme = null;
-  let syncingTheme = false;
+
+  function rememberNativeTheme(records) {
+    if (!nativeTheme) return;
+    const previous = new Map();
+    for (const record of records) {
+      if (!previous.has(record.target)) previous.set(record.target, new Set((record.oldValue || '').split(/\s+/)));
+    }
+    for (const [node, before] of previous) {
+      const saved = nativeTheme.get(node);
+      for (const name of themeClasses.get(node)) {
+        const present = node.classList.contains(name);
+        if (present !== before.has(name)) {
+          if (present) saved.add(name);
+          else saved.delete(name);
+        }
+      }
+    }
+  }
+
+  function restoreNativeTheme() {
+    if (!nativeTheme) return;
+    rememberNativeTheme(rootObserver.takeRecords());
+    for (const [node, classes] of themeClasses) {
+      for (const name of classes) node.classList.toggle(name, nativeTheme.get(node).has(name));
+    }
+    nativeTheme = null;
+    rootObserver.takeRecords();
+  }
+
   function syncRootDark(dark) {
     if (!preferences) return;
-    const body = document.body;
     if (preferences.theme === 'system') {
-      if (nativeTheme !== null) {
-        syncingTheme = true;
-        root.classList.toggle('dark', nativeTheme.dark);
-        root.classList.toggle('light', nativeTheme.light);
-        body?.classList.toggle('dark', nativeTheme.bodyClassDark);
-        body?.classList.toggle('theme-dark', nativeTheme.bodyDark);
-        body?.classList.toggle('theme-light', nativeTheme.bodyLight);
-        syncingTheme = false;
-        nativeTheme = null;
-      }
+      restoreNativeTheme();
       return;
     }
-    if (nativeTheme === null) {
-      nativeTheme = {
-        dark: root.classList.contains('dark'),
-        light: root.classList.contains('light'),
-        bodyClassDark: Boolean(body?.classList.contains('dark')),
-        bodyDark: Boolean(body?.classList.contains('theme-dark')),
-        bodyLight: Boolean(body?.classList.contains('theme-light')),
-      };
+    rememberNativeTheme(rootObserver.takeRecords());
+    if (!nativeTheme) {
+      nativeTheme = new Map([...themeClasses].map(([node, classes]) => [
+        node, new Set(classes.filter(name => node.classList.contains(name))),
+      ]));
     }
-    const needBody = body && (body.classList.contains('dark') !== dark ||
-      body.classList.contains('theme-dark') !== dark || body.classList.contains('theme-light') === dark);
-    if (root.classList.contains('dark') !== dark || (dark && root.classList.contains('light')) || needBody) {
-      syncingTheme = true;
-      root.classList.toggle('dark', dark);
-      if (dark) root.classList.remove('light');
-      body?.classList.toggle('dark', dark);
-      body?.classList.toggle('theme-dark', dark);
-      body?.classList.toggle('theme-light', !dark);
-      syncingTheme = false;
+    for (const [node, classes] of themeClasses) {
+      for (const name of classes) node.classList.toggle(name, dark ? name.endsWith('dark') : name.endsWith('light'));
     }
+    // Discard our own writes before the observer can mistake them for host changes.
+    rootObserver.takeRecords();
   }
 
   function applyAppearance() {
@@ -850,20 +863,14 @@
   });
   observer.observe(document.body, {childList: true, subtree: true, attributes: true,
     attributeFilter: ['data-model-label', 'aria-expanded', 'data-sidebar-section-drop-id', 'hidden']});
-  const rootObserver = new MutationObserver(() => {
-    if (syncingTheme || !preferences || preferences.theme === 'system') return;
-    const body = document.body;
-    nativeTheme = {
-      dark: root.classList.contains('dark'),
-      light: root.classList.contains('light'),
-      bodyClassDark: Boolean(body?.classList.contains('dark')),
-      bodyDark: Boolean(body?.classList.contains('theme-dark')),
-      bodyLight: Boolean(body?.classList.contains('theme-light')),
-    };
+  const rootObserver = new MutationObserver(records => {
+    if (!nativeTheme) return;
+    rememberNativeTheme(records);
     syncRootDark(['slate', 'coal', 'obsidian'].includes(root.dataset.agyWorkbenchTheme));
   });
-  rootObserver.observe(root, {attributes: true, attributeFilter: ['class']});
-  if (document.body) rootObserver.observe(document.body, {attributes: true, attributeFilter: ['class']});
+  for (const node of themeClasses.keys()) {
+    rootObserver.observe(node, {attributes: true, attributeFilter: ['class'], attributeOldValue: true});
+  }
 
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   window.__agyWorkbench = {
@@ -888,15 +895,8 @@
     dispose() {
       abort.abort();
       observer.disconnect();
+      restoreNativeTheme();
       rootObserver.disconnect();
-      if (nativeTheme !== null) {
-        root.classList.toggle('dark', nativeTheme.dark);
-        root.classList.toggle('light', nativeTheme.light);
-        document.body?.classList.toggle('dark', nativeTheme.bodyClassDark);
-        document.body?.classList.toggle('theme-dark', nativeTheme.bodyDark);
-        document.body?.classList.toggle('theme-light', nativeTheme.bodyLight);
-        nativeTheme = null;
-      }
       cancelAnimationFrame(frame);
       clearTimeout(nativeTimer);
       clearFile();
