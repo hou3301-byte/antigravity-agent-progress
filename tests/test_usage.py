@@ -46,12 +46,15 @@ class UsageTest(unittest.TestCase):
         snap = usage.quota_snapshot(buckets, checked, False, session, checked + 20)
         self.assertAlmostEqual(snap[0]["estimate"], .5)
         self.assertEqual(snap[0]["remaining"], 88)
+        self.assertEqual(snap[0]["forecast"], 0)
+        self.assertAlmostEqual(snap[0]["exhaust_at"], checked + 20 + 88 * 30)
         self.assertNotIn("estimate", snap[1])
         for stale, at in ((True, checked + 20), (False, buckets[0]["reset"])):
             snap = usage.quota_snapshot(buckets, checked, stale, session, at)
             self.assertTrue(snap[0]["stale"])
             self.assertNotIn("rate", snap[0])
             self.assertNotIn("estimate", snap[0])
+            self.assertNotIn("forecast", snap[0])
         reset = usage.quota_buckets(returned_quotas(1), checked + 60)
         self.assertEqual(len(usage.quota_rates(reset, history, checked + 60)[reset[0]["id"]]), 1)
 
@@ -88,6 +91,35 @@ class UsageTest(unittest.TestCase):
         self.assertEqual(measured["pool"], "gemini")
         self.assertEqual(measured["generating_since"], self.now + 5)
         self.assertIsNone(usage.step_metrics([running], 41, {}, False, {}, {})["generating_since"])
+
+    def test_context_reports_model_limit_and_drops_raw_prompt_data(self):
+        metadata = {"estimatedTokensUsed": "10500", "maxContextTokens": 512000,
+                    "tokenBreakdown": {"groups": [
+                        {"type": "TOKEN_TYPE_CHAT_MESSAGES", "numTokens": 10000, "name": "raw label",
+                         "children": [{"name": "sensitive item", "numTokens": 5000}]},
+                        {"type": "TOKEN_TYPE_SYSTEM_PROMPT", "numTokens": 500},
+                        {"type": "TOKEN_TYPE_SKILLS", "numTokens": 0},
+                    ]}}
+        self.assertEqual(usage.context_snapshot({"chatStartMetadata": {"contextWindowMetadata": metadata}}), {
+            "used": 10500, "limit": 512000,
+            "groups": [{"kind": "chat_messages", "tokens": 10000}, {"kind": "system_prompt", "tokens": 500}],
+        })
+        self.assertIsNone(usage.context_snapshot({"chatStartMetadata": {"contextWindowMetadata": {
+            **metadata, "maxContextTokens": 0,
+        }}}))
+
+    def test_subagent_totals_are_measured_only_for_the_parent_and_exclude_side_questions(self):
+        main, child, missing, side = [f"00000000-0000-0000-0000-00000000000{i}" for i in range(4)]
+        with tempfile.TemporaryDirectory() as tmp:
+            monitor = usage.UsageMonitor(Path(tmp), 100)
+            path = Path(tmp) / "brain" / child / ".system_generated/logs/transcript.jsonl"
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps({"type": "PLANNER_RESPONSE", "input_tokens": 4, "output_tokens": 3}), encoding="utf-8")
+            item = {"trajectoryMetadata": {"rootConversationId": main}, "trajectoryType": "CORTEX_TRAJECTORY_TYPE_CASCADE"}
+            self.assertEqual(monitor.subagent_usage({main}, {
+                main: item, child: item, missing: item, side: {**item, "trajectoryType": "CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION"},
+                "bad/../path": item,
+            }), {main: {"count": 2, "measured": 1, "tokens": 7}})
 
     def test_deduplicates_transcript_token_rows_and_persists_layout(self):
         with tempfile.TemporaryDirectory() as tmp:

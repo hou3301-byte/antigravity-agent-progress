@@ -1,11 +1,11 @@
 :is(.agy-usage-trigger, .agy-usage-panel) {
-  --usage-surface: light-dark(#f7f8f7, #191d1c);
-  --usage-text: light-dark(#222827, #e3eae6);
-  --usage-muted: light-dark(#52615b, #a3b3ab);
-  --usage-line: light-dark(#dce4df, #37443e);
-  --usage-hover: light-dark(#e6eee9, #2a342f);
-  --usage-accent: light-dark(#09644e, #8bdabd);
-  --usage-track: light-dark(#dce7e1, #34443b);
+  --usage-surface: var(--wb-surface, light-dark(#f7f8f7, #191d1c));
+  --usage-text: var(--wb-text, light-dark(#222827, #e3eae6));
+  --usage-muted: var(--wb-muted, light-dark(#52615b, #a3b3ab));
+  --usage-line: var(--wb-line, light-dark(#dce4df, #37443e));
+  --usage-hover: var(--wb-raised, light-dark(#e6eee9, #2a342f));
+  --usage-accent: var(--wb-accent, light-dark(#09644e, #8bdabd));
+  --usage-track: var(--wb-raised, light-dark(#dce7e1, #34443b));
   --usage-estimate: light-dark(#976323, #e3ba73);
   color: var(--usage-text);
   font-family: inherit;
@@ -15,15 +15,75 @@
 
 .agy-usage-trigger {
   flex: none;
-  border: 1px solid var(--usage-line);
-  border-radius: 5px;
-  background: transparent;
+  border: 1px solid var(--wb-seam, var(--usage-line));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--usage-hover) 45%, transparent);
   padding: 3px 7px;
   margin-inline-end: 6px;
   font-size: 12px;
   line-height: 1.25;
   cursor: pointer;
 }
+
+[data-testid="agent-input-box"] div:has(> .agy-context-trigger) { display: inline-flex; align-items: center; }
+.agy-context-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline: 4px 0;
+  font: 600 11px/1.4 ui-monospace, monospace;
+}
+.agy-context-vial {
+  --vial-ink: var(--usage-accent);
+  position: relative;
+  width: 10px;
+  height: 15px;
+  display: inline-block;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--vial-ink) 55%, var(--usage-line));
+  border-radius: 4px 4px 5px 5px;
+  background: color-mix(in srgb, var(--vial-ink) 8%, var(--usage-surface));
+  box-shadow: inset 1px 0 3px var(--wb-edge);
+}
+.agy-context-vial::before {
+  content: '';
+  position: absolute;
+  inset: auto 1px 1px;
+  height: min(var(--fill, 0%), calc(100% - 2px));
+  border-radius: 45% 45% 2px 2px / 2px 2px 2px 2px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--vial-ink) 45%, #152744), var(--vial-ink) 55%,
+    color-mix(in srgb, var(--vial-ink) 50%, #152744));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--vial-ink) 55%, white), 0 -1px 4px var(--vial-ink);
+}
+.agy-context-vial[data-critical] { --vial-ink: var(--usage-estimate); }
+.agy-context-hero {
+  display: grid;
+  grid-template-columns: 67px minmax(0, 1fr);
+  align-items: center;
+  gap: 13px;
+  margin-top: 6px;
+}
+.agy-context-gauge { display: flex; align-items: stretch; height: 98px; gap: 4px; }
+.agy-context-vial-detail { width: 27px; height: 100%; border-radius: 9px; }
+.agy-context-vial-detail::before { inset-inline: 2px; border-radius: 50% 50% 6px 6px / 4px 4px 6px 6px; }
+.agy-context-ticks {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-evenly;
+  color: var(--usage-muted);
+  font: 10px ui-monospace, monospace;
+}
+.agy-context-ticks span::before { content: '–'; margin-inline-end: 2px; }
+.agy-context-caption { align-items: baseline; font: 11px ui-monospace, monospace; }
+.agy-context-caption strong { font-size: 23px; color: var(--usage-accent); }
+.agy-context-caption > span, .agy-context-attribution { color: var(--usage-muted); }
+.agy-context-section { border-bottom: 1px solid var(--wb-seam, var(--usage-line)); }
+.agy-context-meter { height: 7px; margin-block: 6px 7px; }
+.agy-context-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 12px; }
+.agy-context-group { display: grid; grid-template-columns: 7px minmax(0, 1fr) auto; align-items: baseline; gap: 4px; font-size: 11px; }
+.agy-context-group i { width: 6px; height: 6px; border-radius: 2px; }
+.agy-context-attribution { flex-wrap: wrap; font-size: 11px; margin-top: 7px; }
+.agy-usage-forecast { font-size: 11px; color: var(--usage-estimate); }
 
 .agy-usage-panel {
   position: fixed;
@@ -34,9 +94,9 @@
   padding: 0;
   overflow: auto;
   border: 1px solid var(--usage-line);
-  border-radius: 10px;
-  background: var(--usage-surface);
-  box-shadow: 0 10px 36px rgba(15, 25, 20, .18);
+  border-radius: 13px;
+  background: var(--wb-surface-fill, var(--usage-surface));
+  box-shadow: var(--wb-surface-depth, 0 10px 36px rgba(15, 25, 20, .18));
   color: var(--usage-text);
   font-size: 13px;
   line-height: 1.45;
@@ -52,7 +112,7 @@
 
 .agy-usage-header,
 .agy-usage-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.agy-usage-header { align-items: center; padding: 12px 15px; border-bottom: 1px solid var(--usage-line); }
+.agy-usage-header { align-items: center; padding: 11px 15px; border-bottom: 1px solid var(--wb-seam, var(--usage-line)); }
 .agy-usage-plan { flex: 1; font-size: 12px; overflow-wrap: anywhere; }
 .agy-usage-plan, .agy-usage-status, .agy-usage-muted, .agy-usage-meta { color: var(--usage-muted); }
 .agy-usage-status, .agy-usage-meta { font-size: 11px; text-align: end; }
@@ -61,7 +121,7 @@
 .agy-usage-meta > :last-child:empty { display: none; }
 
 .agy-usage-section { padding: 12px 15px; }
-.agy-usage-section + .agy-usage-section { border-top: 1px solid var(--usage-line); }
+.agy-usage-section + .agy-usage-section { border-top: 1px solid var(--wb-seam, var(--usage-line)); }
 .agy-usage-section > .agy-usage-row { margin-bottom: 9px; }
 .agy-usage-pool + .agy-usage-pool { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--usage-line); }
 .agy-usage-pool h4 { overflow-wrap: anywhere; }
@@ -71,16 +131,16 @@
 .agy-usage-balance > span { color: var(--usage-muted); font-size: 11px; }
 .agy-usage-meter { display: flex; height: 5px; margin: 4px 0; border-radius: 4px; background: var(--usage-track); overflow: hidden; }
 .agy-usage-meter[data-stale] { opacity: .55; }
-.agy-usage-used { background: var(--usage-accent); }
+.agy-usage-used { background: linear-gradient(90deg, color-mix(in srgb, var(--usage-accent) 45%, var(--usage-track)), var(--usage-accent)); }
 .agy-usage-reserved { background: var(--usage-estimate); }
 .agy-usage-help { margin-top: 8px; font-size: 11px; color: var(--usage-muted); }
 .agy-usage-help p { margin-top: 5px; }
 
 .agy-usage-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
 .agy-usage-grid > p { grid-column: 1 / -1; }
-.agy-usage-metric { min-width: 0; border: 1px solid var(--usage-line); border-radius: 6px; padding: 7px 9px; }
+.agy-usage-metric { min-width: 0; border: 1px solid var(--wb-seam, var(--usage-line)); border-radius: 6px; padding: 7px 9px; background: color-mix(in srgb, var(--usage-hover) 50%, transparent); }
 .agy-usage-metric span { display: block; color: var(--usage-muted); font-size: 11px; }
-.agy-usage-metric strong { display: block; margin-top: 2px; font-size: 17px; overflow-wrap: anywhere; }
+.agy-usage-metric strong { display: block; margin-top: 2px; font: 650 15px/1.35 ui-monospace, monospace; overflow-wrap: anywhere; }
 
 .agy-usage-settings { border-top: 1px solid var(--usage-line); padding: 9px 15px; }
 .agy-usage-panel summary { cursor: pointer; }

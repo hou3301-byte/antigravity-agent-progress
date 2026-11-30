@@ -15,9 +15,10 @@ RPC_LIMIT = 8 * 1024 * 1024
 TRANSCRIPT_LIMIT = 24 * 1024 * 1024
 POOL_LABELS = {"gemini": "Gemini", "argon": "Gemini 4 Argon", "carbon": "Gemini 4 Carbon",
                "third-party": "Claude / GPT"}
+CASCADE_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 METRICS = ("speed", "ttft", "average_speed", "tokens", "cache", "remaining")
 SECTIONS = ("quota", "metrics")
-DEFAULT_LAYOUT = {"metrics": list(METRICS), "hidden": ["average_speed", "cache"], "sections": list(SECTIONS)}
+DEFAULT_LAYOUT = {"metrics": list(METRICS), "hidden": ["average_speed"], "sections": list(SECTIONS)}
 
 
 def valid_layout(value):
@@ -143,6 +144,11 @@ def quota_snapshot(buckets, fetched, stale, session, now):
         item["stale"] = stale or expired
         if item["stale"]:
             item.pop("rate", None)
+        if not item["stale"] and item.get("rate") and item["reset"]:
+            hours_left = (item["reset"] - now) / 3600
+            item["forecast"] = max(0, item["remaining"] - item["rate"] * hours_left)
+            if item["forecast"] == 0:
+                item["exhaust_at"] = now + 3600 * item["remaining"] / item["rate"]
         if (session and not item["stale"] and item.get("rate") and session.get("generating_since")
                 and session.get("pool") == item["pool"] and 0 <= now - fetched <= QUOTA_INTERVAL * 2):
             pending_seconds = max(0, now - max(fetched, session["generating_since"]))
@@ -186,9 +192,25 @@ def transcript_totals(path, cached):
         return None, {}
 
 
+def context_snapshot(chat):
+    metadata = (chat.get("chatStartMetadata") or {}).get("contextWindowMetadata") or {}
+    used = number(metadata.get("estimatedTokensUsed"))
+    limit = number(metadata.get("maxContextTokens"))
+    if used is None or not limit:
+        return None
+    groups = []
+    for group in (metadata.get("tokenBreakdown") or {}).get("groups") or []:
+        tokens = number(group.get("numTokens"))
+        if tokens:
+            kind = str(group.get("type") or "").removeprefix("TOKEN_TYPE_").lower()
+            groups.append({"kind": kind if re.fullmatch(r"[a-z_]{1,40}", kind) else "other", "tokens": tokens})
+    return {"used": used, "limit": limit, "groups": groups}
+
+
 def step_metrics(steps, offset, generators, running, models, pools):
     recent = []
     latest_model = None
+    invoked_model = None
     started = None
     active_pool = None
     for index, step in enumerate(steps, offset):
@@ -202,6 +224,7 @@ def step_metrics(steps, offset, generators, running, models, pools):
         model = models.get(model, chat.get("modelDisplayName") or model)
         if model and not model.startswith("MODEL_"):
             latest_model = model
+        invoked_model = chat.get("responseModel") or chat.get("modelDisplayName") or invoked_model
         start = timestamp(meta.get("createdAt"))
         finish = timestamp(meta.get("finishedGeneratingAt"))
         if running and start and not finish and status.rsplit("_", 1)[-1] in ("RUNNING", "GENERATING"):
@@ -226,7 +249,7 @@ def step_metrics(steps, offset, generators, running, models, pools):
     if active_pool in ("argon", "carbon") and active_pool not in pools:
         active_pool = "gemini"
     latest = recent[-1] if recent else None
-    return {"model": latest_model, "running": running, "generating_since": started, "pool": active_pool,
+    return {"model": latest_model, "invoked_model": invoked_model, "running": running, "generating_since": started, "pool": active_pool,
             "speed": latest[0] / latest[1] if latest else None, "ttft": latest[2] if latest else None,
             "average_speed": (sum(r[0] for r in recent) / sum(r[1] for r in recent)) if recent else None}
 
@@ -300,6 +323,7 @@ class UsageMonitor:
         self.stale = False
         self.next_quota = 0
         self.sessions = {}
+        self.child_totals = {}
 
     def refresh_quotas(self, now):
         def user_status():
@@ -349,6 +373,7 @@ class UsageMonitor:
         if not summary:
             state.pop("metrics", None)
             state.pop("stamp", None)
+            state.pop("context", None)
         if not summary or (not running and state.get("stamp") == stamp):
             return
         offset = max(0, count - 48)
@@ -362,6 +387,8 @@ class UsageMonitor:
             same_trajectory = previous and previous[0] == stamp[0] and previous[2] <= count
             cached = {k: v for k, v in state.get("generators", {}).items() if k >= offset} if same_trajectory else {}
             generator_offset = max(0, state.get("generator_count", 0) - 3) if same_trajectory else 0
+            if not same_trajectory:
+                state.pop("context", None)
             try:
                 generators = rpc(self.endpoint, "GetCascadeTrajectoryGeneratorMetadata", {
                     "cascadeId": conversation, "generatorMetadataOffset": generator_offset,
@@ -370,9 +397,12 @@ class UsageMonitor:
                     chat = generator.get("chatModel") or {}
                     if not chat:
                         continue
+                    context = context_snapshot(chat)
+                    if context:
+                        state["context"] = context
                     for index in generator.get("stepIndices") or []:
                         if index >= offset:
-                            cached[index] = {key: chat[key] for key in ("model", "modelDisplayName", "timeToFirstToken")
+                            cached[index] = {key: chat[key] for key in ("model", "modelDisplayName", "responseModel", "timeToFirstToken")
                                              if key in chat}
                 state.update(generators=cached, generator_count=generator_offset + len(generators))
                 state["stamp"] = stamp
@@ -397,11 +427,13 @@ class UsageMonitor:
         if self.endpoint and now >= self.next_quota:
             self.refresh_quotas(now)
         summaries = {}
+        attribution = None
         if self.endpoint and conversations:
             try:
                 summaries = rpc(self.endpoint, "GetAllCascadeTrajectories", {
-                    "excludeSubtrajectories": True,
+                    "excludeSubtrajectories": False,
                 }).get("trajectorySummaries") or {}
+                attribution = self.subagent_usage(conversations, summaries)
             except (OSError, ValueError, http.client.HTTPException):
                 self.next_discovery = 0
         self.sessions = {key: session for key, session in self.sessions.items() if key in conversations}
@@ -411,7 +443,28 @@ class UsageMonitor:
         for conversation in (None, *conversations):
             state = self.sessions.get(conversation, {})
             session = {**state.get("metrics", {}), **state.get("totals", (None, {}))[1]}
+            if state.get("context"):
+                session["context"] = state["context"]
+            if attribution is not None and conversation:
+                session["subagents"] = attribution[conversation]
             snapshots[conversation] = {"conversation": conversation, "plan": self.plan, "fetched": self.fetched,
                                        "stale": self.stale, "session": session,
                                        "buckets": quota_snapshot(self.buckets, self.fetched, self.stale, session, now)}
         return snapshots
+
+    def subagent_usage(self, conversations, summaries):
+        children = {key: {"count": 0, "measured": 0, "tokens": 0} for key in conversations}
+        cached = {}
+        for child, summary in summaries.items():
+            root = (summary.get("trajectoryMetadata") or {}).get("rootConversationId")
+            if (root not in children or child == root or not CASCADE_ID.fullmatch(child)
+                    or summary.get("trajectoryType") not in (None, "CORTEX_TRAJECTORY_TYPE_CASCADE")):
+                continue
+            totals_path = self.root / "brain" / child / ".system_generated/logs/transcript.jsonl"
+            cached[child] = transcript_totals(totals_path, self.child_totals.get(child, (None, {})))
+            totals = cached[child][1]
+            children[root]["count"] += 1
+            children[root]["measured"] += int(bool(totals))
+            children[root]["tokens"] += sum(totals.values())
+        self.child_totals = cached
+        return children

@@ -21,7 +21,9 @@
   window.__antigravityZhPatchCleanup?.();
   const phrases = new Map(Object.entries(locale.phrases).flatMap(([key, value]) => [[key, value], [key.toLowerCase(), value]]));
   const texts = new Map(), attrs = new Map(), nlsChanges = [];
-  let observer, active = true, scheduled = false;
+  const owned = '[data-agy-progress-owned], [data-agy-workbench-owned], [data-agy-usage-owned]';
+  let observer, active = true, scheduled = false, nlsSource;
+  const pending = new Set();
   const originalLang = document.documentElement.lang;
   const rtf = new Intl.RelativeTimeFormat(locale.code, { numeric: 'auto' });
   const greetingPatterns = [
@@ -116,6 +118,7 @@
   }
   function skip(element, forAttr) {
     if (!element) return true;
+    if (element.closest(owned)) return true;
     if (element.closest(forAttr
       ? 'script, style, pre, code, .monaco-editor, .xterm, [data-testid="user-message-bubble"], [data-testid="user-message-content"], .agy-user-bubble, .agy-user-bubble-frame'
       : 'script, style, pre, code, textarea, input, [contenteditable="true"], .monaco-editor, .xterm, [data-testid="user-message-bubble"], [data-testid="user-message-content"], .agy-user-bubble, .agy-user-bubble-frame')) return true;
@@ -159,7 +162,8 @@
   function patchNls() {
     // Match original messages, never version-dependent numeric indexes.
     const messages = window._VSCODE_NLS_MESSAGES;
-    if (!Array.isArray(messages)) return;
+    if (!Array.isArray(messages) || messages === nlsSource) return;
+    nlsSource = messages;
     for (let i = 0; i < messages.length; i++) {
       if (typeof messages[i] !== 'string') continue;
       const value = translate(messages[i]);
@@ -169,15 +173,28 @@
       }
     }
   }
-  function sweep() {
-    scheduled = false;
-    if (!active) return;
-    patchNls();
-    const walker = document.createTreeWalker(document, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  function patchTree(root) {
+    if (root.nodeType === Node.TEXT_NODE) { patchText(root); return; }
+    if (root.nodeType === Node.ELEMENT_NODE) {
+      if (root.closest(owned)) return;
+      patchAttrs(root);
+    }
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
+      acceptNode(node) { return node.matches?.(owned) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT; }
+    });
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       if (node.nodeType === Node.TEXT_NODE) patchText(node);
       else patchAttrs(node);
     }
+  }
+  function sweep() {
+    scheduled = false;
+    if (!active) return;
+    patchNls();
+    for (const node of pending) {
+      if (node.isConnected) patchTree(node);
+    }
+    pending.clear();
     // Release detached nodes; the overlay can run throughout a long IDE session.
     for (const node of texts.keys()) if (!node.isConnected) texts.delete(node);
     for (const node of attrs.keys()) if (!node.isConnected) attrs.delete(node);
@@ -195,7 +212,7 @@
       if (messages[index] === value) messages[index] = source;
     }
     document.documentElement.lang = originalLang;
-    texts.clear(); attrs.clear();
+    texts.clear(); attrs.clear(); pending.clear();
     window.__antigravityI18nInstalled = false;
     if (!baseSetLang) {
       window.__antigravityZhPatchInstalled = false;
@@ -205,9 +222,23 @@
   function run() {
     if (!active) return;
     document.documentElement.lang = locale.code;
+    pending.add(document);
     sweep();
-    observer = new MutationObserver(() => {
-      if (!scheduled && active) {
+    observer = new MutationObserver(records => {
+      let removed = false;
+      for (const record of records) {
+        const target = record.target.nodeType === Node.ELEMENT_NODE ? record.target : record.target.parentElement;
+        if (target?.closest(owned)) continue;
+        if (record.type === 'attributes') {
+          patchAttrs(record.target);
+        } else if (record.type === 'characterData') {
+          pending.add(record.target);
+        } else {
+          for (const node of record.addedNodes) if (!node.matches?.(owned)) pending.add(node);
+          removed ||= [...record.removedNodes].some(node => !node.matches?.(owned));
+        }
+      }
+      if (!scheduled && (pending.size || removed || window._VSCODE_NLS_MESSAGES !== nlsSource) && active) {
         scheduled = true;
         queueMicrotask(sweep);
       }

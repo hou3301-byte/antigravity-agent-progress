@@ -1,5 +1,6 @@
 import fcntl
 import hashlib
+import http.client
 import json
 import os
 import queue
@@ -18,6 +19,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 from websocket import MiniWebSocket
 from usage import SESSION_INTERVAL, UsageMonitor, load_layout, save_layout, valid_layout
+from workbench import load_preferences, turn_preview, update_preferences
 
 
 RELEASES_URL = "https://api.github.com/repos/hou3301-byte/antigravity-agent-progress/releases/latest"
@@ -300,23 +302,30 @@ def read_progress(raw_url, brain, cache=None):
     }
 
 
-def update_page(port, address, overlay, fingerprint, progress, release_notice, usage, layout):
+def update_page(port, address, overlay, fingerprint, progress, release_notice, usage, layout, preferences, preview):
     origin, path = address
     client = MiniWebSocket(port, path, timeout=1)
     try:
         guard = f"location.origin === {json.dumps(origin)}"
         check = (f"{guard} && window.__observedDocument === document && Boolean(window.__agyProgress) && "
-                 "Boolean(window.__agyUsage) && "
+                 "Boolean(window.__agyUsage) && Boolean(window.__agyWorkbench) && "
                  f"window.__antigravityZhPatchFingerprint === {json.dumps(fingerprint)}")
         result = client.call("Runtime.evaluate", {"expression": check, "returnByValue": True}, timeout=1)
         if result.get("result", {}).get("value") is not True:
             code = (f"if ({guard}) {{ window.__antigravityZhPatchRequestedFingerprint = "
                     f"{json.dumps(fingerprint)};\n{overlay}\n}}")
             client.call("Runtime.evaluate", {"expression": code}, timeout=2)
+        conversation = (usage or {}).get("conversation")
+        invoked = (usage or {}).get("session", {}).get("invoked_model")
+        current_model = "null"
+        if conversation and invoked:
+            current_model = f"location.pathname === {json.dumps('/c/' + conversation)} ? {json.dumps(invoked)} : null"
         code = (f"{guard} ? (() => {{"
                 f"window.__agyProgress?.publish({json.dumps(progress)});"
                 f"return {{displayed: Boolean(window.__agyProgress?.showUpdate?.({json.dumps(release_notice)})),"
-                f"layout: window.__agyUsage?.publish({json.dumps(usage)}, {json.dumps(layout)})}};"
+                f"layout: window.__agyUsage?.publish({json.dumps(usage)}, {json.dumps(layout)}),"
+                f"workbench: window.__agyWorkbench?.publish({json.dumps(preferences)}, "
+                f"{current_model}, {json.dumps(preview)})}};"
                 "})() : null")
         result = client.call("Runtime.evaluate", {"expression": code, "returnByValue": True}, timeout=1)
         return result.get("result", {}).get("value") or {}
@@ -333,11 +342,17 @@ def open_session(executable, resources, state):
     translation = template.replace("/*__AGY_LOCALE__*/", json.dumps(locale, ensure_ascii=True))
     progress = (resources / "progress-overlay.js").read_text(encoding="utf-8")
     stylesheet = (resources / "progress.css").read_text(encoding="utf-8")
-    overlay = translation + "\n;\n" + progress.replace("/*__AGY_PROGRESS_CSS__*/ ''", json.dumps(stylesheet))
+    messages = (resources / "messages.js").read_text(encoding="utf-8")
+    overlay = "\n;\n".join((translation, messages, progress.replace("/*__AGY_PROGRESS_CSS__*/ ''", json.dumps(stylesheet))))
     usage_script = (resources / "usage-overlay.js").read_text(encoding="utf-8")
     usage_styles = (resources / "usage.css").read_text(encoding="utf-8")
     overlay += "\n;\n" + usage_script.replace("/*__AGY_USAGE_CSS__*/ ''", json.dumps(usage_styles))
+    workbench = (resources / "workbench.js").read_text(encoding="utf-8")
+    workbench_css = (resources / "workbench.css").read_text(encoding="utf-8")
+    overlay += "\n;\n" + workbench.replace("/*__AGY_WORKBENCH_CSS__*/ ''", json.dumps(workbench_css))
     fingerprint = hashlib.sha256(overlay.encode()).hexdigest()[:16]
+    preferences_path = state / "workbench.json"
+    preferences = load_preferences(preferences_path)
     brain = Path.home() / ".gemini/antigravity/brain"
     transcript_cache = {}
     try:
@@ -368,12 +383,24 @@ def open_session(executable, resources, state):
     usage_snapshots = {}
     usage_pending = False
     usage_next = 0
+    previews = {}
+    preview_updates = queue.SimpleQueue()
+    pending_previews = set()
 
     def refresh_usage(conversations):
         try:
             usage_updates.put(usage_monitor.refresh(conversations))
         except (OSError, ValueError, TypeError, AttributeError):
             usage_updates.put({})
+
+    def refresh_preview(address, request, endpoint):
+        data = None
+        try:
+            data = turn_preview(endpoint, request["conversation"], request["step"], request["file"]) if endpoint else None
+        except (OSError, ValueError, TypeError, AttributeError, http.client.HTTPException):
+            pass
+        finally:
+            preview_updates.put((address, {"id": request["id"], "data": data}))
 
     deadline = time.monotonic() + 20
     connected = False
@@ -416,11 +443,36 @@ def open_session(executable, resources, state):
             threading.Thread(target=refresh_usage, args=(conversations,), daemon=True).start()
             usage_pending = True
             usage_next = time.monotonic() + SESSION_INTERVAL
+        try:
+            while True:
+                address, result = preview_updates.get_nowait()
+                pending_previews.discard(address)
+                previews[address] = result
+        except queue.Empty:
+            pass
+        open_addresses = {address for _, address in pages}
+        previews = {address: result for address, result in previews.items() if address in open_addresses}
         for url, address in pages:
             try:
-                usage = usage_snapshots.get(conversation_id(url), usage_snapshots.get(None))
-                change = update_page(port, address, overlay, fingerprint, read_progress(url, brain, transcript_cache),
-                                     release_notice, usage, usage_layout)
+                conversation = conversation_id(url)
+                usage = usage_snapshots.get(conversation, usage_snapshots.get(None))
+                preview = previews.get(address)
+                change = update_page(port, address, overlay, fingerprint,
+                                     read_progress(url, brain, transcript_cache), release_notice, usage, usage_layout,
+                                     preferences, preview)
+                workbench_state = change.get("workbench") or {}
+                preferences = update_preferences(preferences_path, preferences, workbench_state.get("preferences"))
+                request = workbench_state.get("preview")
+                if request is None:
+                    previews.pop(address, None)
+                elif (address not in pending_previews and isinstance(request, dict) and conversation and
+                      request.get("conversation") == conversation and type(request.get("id")) is int and
+                      type(request.get("step")) is int and 0 <= request["step"] <= 1000000 and
+                      type(request.get("file")) is int and -1 <= request["file"] and
+                      (preview or {}).get("id") != request["id"]):
+                    pending_previews.add(address)
+                    threading.Thread(target=refresh_preview, args=(address, request, usage_monitor.endpoint),
+                                     daemon=True).start()
                 if change.get("displayed") and release_notice:
                     notified = release_version(release_notice)
                     try:

@@ -1,11 +1,11 @@
 .agy-progress-panel {
-  --agy-surface: light-dark(#f7f8f7, #191d1c);
-  --agy-foreground: light-dark(#222827, #e3eae6);
-  --agy-muted: light-dark(#53615c, #a3b3ab);
-  --agy-border: light-dark(#dce4df, #313c37);
-  --agy-hover: light-dark(#eaf1ed, #24312b);
-  --agy-track: light-dark(#d2dfd7, #3b4841);
-  --agy-active: light-dark(#09644e, #8bdabd);
+  --agy-surface: var(--wb-surface, light-dark(#f7f8f7, #191d1c));
+  --agy-foreground: var(--wb-text, light-dark(#222827, #e3eae6));
+  --agy-muted: var(--wb-muted, light-dark(#53615c, #a3b3ab));
+  --agy-border: var(--wb-line, light-dark(#dce4df, #313c37));
+  --agy-hover: var(--wb-raised, light-dark(#eaf1ed, #24312b));
+  --agy-track: var(--wb-line, light-dark(#d2dfd7, #3b4841));
+  --agy-active: var(--wb-accent, light-dark(#09644e, #8bdabd));
   --agy-complete: light-dark(#387054, #91c3a6);
   --agy-attention: light-dark(#805710, #e8c782);
   --agy-error: light-dark(#a52e37, #f2a4ab);

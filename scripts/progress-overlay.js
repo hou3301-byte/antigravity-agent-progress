@@ -1,5 +1,6 @@
 (() => {
   window.__agyProgress?.dispose();
+  const {t} = window.__agyI18n;
 
   const groups = 'button[data-testid="worked-for-collapsible"], button[data-testid="progress-updates-collapsible"]';
   const toolRows = 'button[data-testid="tool-group-collapsible"], [role="button"][aria-expanded]';
@@ -13,13 +14,8 @@
   const questions = ':is([data-testid="ask-question-option"], [data-testid="ask-question-writein"], [data-testid="ask-question-dismiss-button"]):not([disabled], [aria-disabled="true"])';
   const verificationCommand = /(?:^|[;&|\n])\s*(?:[\w./-]*\/)?(?:python(?:3(?:\.\d+)?)?\s+-m\s+(?:pytest|unittest)|pytest|go\s+test|cargo\s+test|(?:npm|pnpm|yarn)\s+(?:run\s+)?test|(?:mvnw?|gradlew?)\s+(?:test|verify|check)|node\s+--test|vitest|jest)(?=\s|$|[;&|])/i;
   const verificationSummary = /跑测|运行.{0,12}(?:测试|校验)|测试结果|验证结果/;
-  const taskLabels = {pending: '待办', running: '进行中', done: '完成', blocked: '阻塞', recheck: '待复核', unfinished: '未确认', canceled: '已停止'};
   const taskIcons = {pending: '○', running: '●', done: '✓', blocked: '!', recheck: '↻', unfinished: '○', canceled: '–'};
-  const phaseLabels = {
-    done: '已完成', canceled: '已停止', ended: '本轮结束 · 清单未确认', failed: '本轮执行出错',
-    limit: '达到执行步数上限', waiting: '等待你处理', unknown: '执行状态未确认',
-    background: '后台任务仍在运行', blocked: '遇到阻塞'
-  };
+  const phases = new Set(['done', 'canceled', 'ended', 'failed', 'limit', 'waiting', 'unknown', 'background', 'blocked']);
   let snapshot = null;
   let boundTurn = null;
   let frame = 0;
@@ -32,6 +28,8 @@
   let attentionTarget = null;
   let reviewTarget = null;
   let updateNotice = null;
+  let interval;
+  let snapshotSignature;
 
   function element(tag, value, className) {
     const node = document.createElement(tag);
@@ -45,29 +43,30 @@
   document.head.append(style);
 
   const panel = element('section', '', 'agy-progress-panel');
-  panel.setAttribute('aria-label', '本轮执行状态');
+  panel.dataset.agyProgressOwned = '';
+  panel.setAttribute('aria-label', t('progress'));
   const header = element('div', '', 'agy-progress-header');
   const taskToggle = element('button', '', 'agy-progress-toggle');
   taskToggle.type = 'button';
-  taskToggle.title = '展开或收起任务清单（Ctrl+T）';
+  taskToggle.title = `${t('taskToggle')} (Ctrl+T)`;
   taskToggle.setAttribute('aria-controls', 'agy-progress-tasks');
   const taskIcon = element('span', '', 'agy-progress-chevron');
   taskIcon.setAttribute('aria-hidden', 'true');
   const summary = element('span', '', 'agy-progress-summary');
-  const title = element('strong', '任务', 'agy-progress-title');
+  const title = element('strong', t('task'), 'agy-progress-title');
   const current = element('span', '', 'agy-progress-current');
   summary.append(title, current);
   const meter = element('span', '', 'agy-progress-meter');
   meter.setAttribute('aria-hidden', 'true');
   const count = element('span', '', 'agy-progress-count');
   taskToggle.append(taskIcon, summary, meter, count);
-  const toolToggle = element('button', '工具详情', 'agy-tool-toggle');
+  const toolToggle = element('button', t('toolDetails'), 'agy-tool-toggle');
   toolToggle.type = 'button';
-  toolToggle.title = '展开或收起本轮工具详情（Ctrl+O）';
+  toolToggle.title = `${t('toolToggle')} (Ctrl+O)`;
   header.append(taskToggle, toolToggle);
   const list = element('ul', '', 'agy-progress-tasks');
   list.id = 'agy-progress-tasks';
-  list.setAttribute('aria-label', '任务清单');
+  list.setAttribute('aria-label', t('taskList'));
   const fallback = element('div', '', 'agy-progress-fallback');
   const fallbackLabel = element('span');
   fallback.append(fallbackLabel);
@@ -75,9 +74,9 @@
   const outcomeStatus = element('span', '', 'agy-progress-outcome');
   const attention = element('button', '', 'agy-progress-attention');
   const attentionDetail = element('span', '', 'agy-progress-attention-detail');
-  const failure = element('button', '查看失败记录', 'agy-progress-failure');
-  const verification = element('button', '验证输出');
-  const review = element('button', '审阅改动');
+  const failure = element('button', t('failure'), 'agy-progress-failure');
+  const verification = element('button', t('validation'));
+  const review = element('button', t('review'));
   for (const button of [attention, failure, verification, review]) button.type = 'button';
   actions.append(outcomeStatus, attention, attentionDetail, failure, verification, review);
   panel.append(header, list, fallback, actions);
@@ -207,10 +206,10 @@
     if (terminal && !settled) setList(false);
     settled = terminal;
     taskToggle.hidden = !items.length;
-    current.textContent = phaseLabels[phase] || focus?.label || '进行中';
+    current.textContent = phases.has(phase) ? t(phase) : focus?.label || t('running');
     current.title = current.textContent;
     count.textContent = `${finished}/${items.length}`;
-    count.setAttribute('aria-label', `已完成 ${finished} 项，共 ${items.length} 项`);
+    count.setAttribute('aria-label', t('progressCount', finished, items.length));
 
     meter.replaceChildren(...items.map(item => {
       const segment = element('span');
@@ -228,7 +227,7 @@
       const mark = element('span', taskIcons[state], 'agy-task-icon');
       mark.setAttribute('aria-hidden', 'true');
       const text = element('span', item.label, 'agy-task-label');
-      const status = element('span', taskLabels[state], 'agy-task-state');
+      const status = element('span', t(state), 'agy-task-state');
       row.append(mark, text, status);
       return row;
     }));
@@ -242,7 +241,9 @@
   }
 
   function mountTimer(since, mode) {
-    if (!Number.isFinite(since)) {
+    if (!Number.isFinite(since) || document.hidden) {
+      clearInterval(interval);
+      interval = undefined;
       timer.remove();
       return;
     }
@@ -250,6 +251,7 @@
     clock.dataset.since = String(since);
     if (timer.parentElement !== fallback) fallback.append(timer);
     applyTimer();
+    interval ??= setInterval(applyTimer, 250);
   }
 
   function sync() {
@@ -281,7 +283,7 @@
     const question = [...(turn?.querySelectorAll(questions) ?? [])].find(visible);
     attentionTarget = approval || question || null;
     attention.hidden = !attentionTarget;
-    const attentionText = approval ? '查看待授权操作' : '回答待确认问题';
+    const attentionText = t(approval ? 'approval' : 'question');
     if (attention.textContent !== attentionText) attention.textContent = attentionText;
     const pendingTitle = approval?.querySelector('[data-testid="permission-title"]') ||
       (question && [...(turn?.querySelectorAll('[data-testid="ask-question-header-text"]') ?? [])].findLast(visible));
@@ -315,7 +317,7 @@
     const useFallback = Number.isFinite(fallbackSince);
     fallback.hidden = !useFallback;
     if (useFallback) {
-      const label = live ? '工具运行中' : `后台运行 · ${data.background_count} 项`;
+      const label = live ? t('toolRunning') : t('backgroundCount', data.background_count);
       if (fallbackLabel.textContent !== label) fallbackLabel.textContent = label;
     }
 
@@ -327,7 +329,7 @@
     review.hidden = !reviewTarget;
     outcomeStatus.hidden = Boolean(items.length || !['failed', 'limit', 'canceled', 'background'].includes(phase) ||
       (phase === 'background' && useFallback));
-    const outcomeText = phaseLabels[phase] || '';
+    const outcomeText = phases.has(phase) ? t(phase) : '';
     if (outcomeStatus.textContent !== outcomeText) outcomeStatus.textContent = outcomeText;
     actions.hidden = [outcomeStatus, attention, failure, verification, review].every(entry => entry.hidden);
 
@@ -354,7 +356,7 @@
   }
 
   function requestSync() {
-    if (!frame) frame = requestAnimationFrame(sync);
+    if (!frame && !document.hidden) frame = requestAnimationFrame(sync);
   }
 
   function shortcuts(event) {
@@ -369,14 +371,25 @@
   }
 
   setList(false);
+  const owned = '[data-agy-progress-owned], [data-agy-workbench-owned], [data-agy-usage-owned]';
   const observer = new MutationObserver(records => {
-    if (records.some(record => !panel.contains(record.target) && !updateNotice?.contains(record.target))) requestSync();
+    if (records.some(record => {
+      const target = record.target.parentElement && (record.target.nodeType === Node.ELEMENT_NODE ? record.target : record.target.parentElement);
+      return !target?.closest(owned) && (record.type !== 'childList' ||
+        [...record.addedNodes, ...record.removedNodes].some(node => !node.matches?.(owned)));
+    })) requestSync();
   });
   observer.observe(document.body, {
     childList: true, subtree: true, characterData: true, attributes: true,
     attributeFilter: ['aria-expanded', 'aria-label', 'aria-disabled', 'disabled', 'hidden', 'title']
   });
-  const interval = setInterval(applyTimer, 250);
+  function visibility() {
+    if (document.hidden) {
+      clearInterval(interval);
+      interval = undefined;
+    } else requestSync();
+  }
+  document.addEventListener('visibilitychange', visibility);
   document.addEventListener('keydown', shortcuts, true);
 
   window.__agyProgress = {
@@ -386,15 +399,16 @@
       if (updateNotice?.isConnected && updateNotice.dataset.version === version) return true;
       updateNotice?.remove();
       updateNotice = element('aside', '', 'agy-update-notice');
+      updateNotice.dataset.agyProgressOwned = '';
       updateNotice.dataset.version = version;
-      updateNotice.setAttribute('aria-label', '执行进度插件更新');
-      const title = element('strong', `执行进度 ${version} 可更新`);
+      updateNotice.setAttribute('aria-label', t('update', version));
+      const title = element('strong', t('update', version));
       const actions = element('div', '', 'agy-update-actions');
-      const link = element('a', '查看更新');
+      const link = element('a', t('viewUpdate'));
       link.href = `https://github.com/hou3301-byte/antigravity-agent-progress/releases/tag/${version}`;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
-      const later = element('button', '稍后');
+      const later = element('button', t('later'));
       later.type = 'button';
       for (const control of [link, later]) {
         control.addEventListener('click', () => updateNotice.remove(), {once: true});
@@ -405,6 +419,9 @@
       return true;
     },
     publish(next) {
+      const nextSignature = JSON.stringify(next);
+      if (snapshotSignature === nextSignature) return;
+      snapshotSignature = nextSignature;
       if (snapshot?.started_at !== next?.started_at || snapshot?.conversation !== next?.conversation) {
         boundTurn = null;
         signature = '';
@@ -419,6 +436,7 @@
       cancelAnimationFrame(frame);
       clearInterval(interval);
       document.removeEventListener('keydown', shortcuts, true);
+      document.removeEventListener('visibilitychange', visibility);
       document.querySelectorAll('.agy-todo-source-hidden').forEach(node => node.classList.remove('agy-todo-source-hidden'));
       panel.remove();
       timer.remove();

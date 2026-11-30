@@ -52,7 +52,7 @@ while (( $# )); do
 在 macOS 安装 Antigravity 中文启动入口和执行进度插件。
 
   bash install.sh                       安装全局插件和中文启动入口
-  bash install.sh --full                切换到完整安装，包含额度面板
+  bash install.sh --full                切换到完整安装，包含工作台与额度面板
   bash install.sh --plugins-only        只安装执行进度和中文规则
   bash install.sh --workspace <目录>     只安装插件到指定项目
   bash install.sh --progress-only       只安装执行进度

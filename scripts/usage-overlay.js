@@ -2,16 +2,18 @@
   'use strict';
   window.__agyUsage?.dispose();
 
-  const labels = {
-    speed: '最近生成速率', ttft: '最近首 Token', average_speed: '近期平均速率',
-    tokens: '会话 Token', cache: '输入缓存命中率', remaining: '最低剩余额度',
-    quota: '配额池', metrics: '会话指标'
-  };
-  const percent = new Intl.NumberFormat('zh-CN', {maximumFractionDigits: 2});
-  const integer = new Intl.NumberFormat('zh-CN');
-  const clock = new Intl.DateTimeFormat('zh-CN', {hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false});
-  const calendar = new Intl.DateTimeFormat('zh-CN', {month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false});
-  const formatPct = value => `${percent.format(value)}%`;
+  const {t} = window.__agyI18n;
+  const language = 'zh-CN';
+  const labelFor = key => t(key === 'quota' ? 'quotaPools' : key);
+  const percent = new Intl.NumberFormat(language, {maximumFractionDigits: 2});
+  const percentage = new Intl.NumberFormat(language, {style: 'percent', maximumFractionDigits: 2});
+  const integer = new Intl.NumberFormat(language);
+  const clock = new Intl.DateTimeFormat(language, {hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false});
+  const calendar = new Intl.DateTimeFormat(language, {month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false});
+  const duration = unit => new Intl.NumberFormat(language, {style: 'unit', unit, unitDisplay: 'short'});
+  const hoursFormat = duration('hour');
+  const minutesFormat = duration('minute');
+  const formatPct = value => percentage.format(value / 100);
   const element = (tag, value = '', className = '') => {
     const node = document.createElement(tag);
     node.textContent = value;
@@ -26,50 +28,62 @@
 
   const style = element('style', /*__AGY_USAGE_CSS__*/ '');
   document.head.append(style);
-  const trigger = button('额度', 'agy-usage-trigger');
+  const trigger = button(t('quota'), 'agy-usage-trigger');
   trigger.setAttribute('popovertarget', 'agy-usage-panel');
-  trigger.title = '额度与用量';
+  trigger.title = t('usage');
+  const contextTrigger = button('', 'agy-usage-trigger agy-context-trigger');
+  contextTrigger.setAttribute('popovertarget', 'agy-usage-panel');
+  const vial = element('span', '', 'agy-context-vial');
+  vial.setAttribute('aria-hidden', 'true');
+  const contextLabel = element('span');
+  contextTrigger.append(vial, contextLabel);
   const panel = element('section', '', 'agy-usage-panel');
+  for (const node of [panel, trigger, contextTrigger]) node.dataset.agyUsageOwned = '';
   panel.id = 'agy-usage-panel';
   panel.setAttribute('popover', 'auto');
   panel.setAttribute('aria-labelledby', 'agy-usage-heading');
   const header = element('header', '', 'agy-usage-header');
-  const heading = element('h2', '用量监控');
+  const heading = element('h2', t('usage'));
   heading.id = 'agy-usage-heading';
   const plan = element('span', '', 'agy-usage-plan');
   const close = button('×', 'agy-usage-close');
-  close.setAttribute('aria-label', '关闭用量监控');
+  close.setAttribute('aria-label', t('close'));
   close.setAttribute('popovertarget', panel.id);
   close.setAttribute('popovertargetaction', 'hide');
   header.append(heading, plan, close);
+  const contextSection = element('section', '', 'agy-usage-section agy-context-section');
+  const contextInfo = element('div');
+  contextSection.append(element('h3', t('context')), contextInfo);
 
   const sections = element('div', '', 'agy-usage-sections');
   const quotaSection = element('section', '', 'agy-usage-section');
   const quotaHeading = element('div', '', 'agy-usage-row');
   const quotaStatus = element('span', '', 'agy-usage-status');
-  quotaHeading.append(element('h3', labels.quota), quotaStatus);
+  quotaHeading.append(element('h3', t('quotaPools')), quotaStatus);
   const pools = element('div', '', 'agy-usage-pools');
   const help = element('details', '', 'agy-usage-help');
-  const helpTitle = element('summary', '速率和预占说明');
-  help.append(helpTitle, element('p',
-    '消耗速率按最近 15 分钟内同一额度周期的观测变化计算，至少需要 3 个样本。生成时按此速率估算最近一次刷新后的预占，可能受同账号其他活动影响。官方剩余百分比保留原值。'));
+  const helpTitle = element('summary', t('quotaHelp'));
+  help.append(helpTitle, element('p', t('quotaHelpText')));
   quotaSection.append(quotaHeading, pools, help);
   const metricSection = element('section', '', 'agy-usage-section');
   const metricHeading = element('div', '', 'agy-usage-row');
   const metricStatus = element('span', '', 'agy-usage-status');
-  metricHeading.append(element('h3', labels.metrics), metricStatus);
+  metricHeading.append(element('h3', t('metrics')), metricStatus);
   const metrics = element('div', '', 'agy-usage-grid');
   metricSection.append(metricHeading, metrics);
   const settings = element('details', '', 'agy-usage-settings');
   const layoutEditor = element('div');
-  settings.append(element('summary', '自定义布局'), layoutEditor);
-  panel.append(header, sections, settings);
+  settings.append(element('summary', t('customLayout')), layoutEditor);
+  panel.append(header, contextSection, sections, settings);
   document.body.append(panel);
 
   let snapshot;
   let layout;
   let pending;
   let signature;
+  let dirty = true;
+  let interval;
+  let anchor = trigger;
 
   function arrange() {
     for (const key of layout.sections) sections.append(key === 'quota' ? quotaSection : metricSection);
@@ -77,7 +91,7 @@
 
   function renderEditor(focus) {
     layoutEditor.replaceChildren();
-    for (const [key, title] of [['sections', '区块顺序'], ['metrics', '指标显示和顺序']]) {
+    for (const [key, title] of [['sections', t('sectionOrder')], ['metrics', t('metricOrder')]]) {
       const list = element('div', '', 'agy-usage-options');
       list.append(element('h4', title));
       layout[key].forEach((id, index, items) => {
@@ -94,12 +108,12 @@
           });
           label.append(input);
         }
-        label.append(labels[id]);
+        label.append(labelFor(id));
         row.append(label);
-        for (const [direction, symbol, title] of [[-1, '↑', '上移'], [1, '↓', '下移']]) {
+        for (const [direction, symbol, title] of [[-1, '↑', t('up')], [1, '↓', t('down')]]) {
           const move = button(symbol);
           const destination = index + direction;
-          const control = `${title}${labels[id]}`;
+          const control = `${title} · ${labelFor(id)}`;
           move.setAttribute('aria-label', control);
           move.disabled = destination < 0 || destination >= items.length;
           move.addEventListener('click', () => {
@@ -108,7 +122,7 @@
             arrange();
             renderMetrics();
             renderEditor(destination + direction < 0 || destination + direction >= items.length
-              ? `${direction < 0 ? '下移' : '上移'}${labels[id]}` : control);
+              ? `${t(direction < 0 ? 'down' : 'up')} · ${labelFor(id)}` : control);
           });
           row.append(move);
         }
@@ -122,7 +136,7 @@
   function renderMetrics() {
     if (!layout) return;
     const {session = {}, buckets = [], conversation} = snapshot || {};
-    metricStatus.textContent = [session.running ? '执行中' : '', session.model].filter(Boolean).join(' · ');
+    metricStatus.textContent = [session.running ? t('running') : '', session.model].filter(Boolean).join(' · ');
     const usable = buckets.filter(bucket => !bucket.stale);
     const input = (session.input ?? 0) + (session.cache_read ?? 0);
     const speed = value => value == null ? null : `${percent.format(value)} tok/s`;
@@ -137,28 +151,26 @@
     metrics.replaceChildren(...visible.map(key => {
       const cell = element('div', '', 'agy-usage-metric');
       const value = element('strong', values[key] ?? '—');
-      cell.append(element('span', labels[key]), value);
+      cell.append(element('span', labelFor(key)), value);
       if (key === 'tokens' && session.output != null) {
-        value.title = `输入 ${integer.format(input)}（缓存读取 ${integer.format(session.cache_read ?? 0)}），输出 ${integer.format(session.output)}`;
+        value.title = t('tokenHint', integer.format(input), integer.format(session.cache_read ?? 0), integer.format(session.output));
       }
-      if (key === 'speed' || key === 'average_speed') value.title = '输出 Token ÷ 生成请求耗时，包含首 Token 等待时间';
-      if (key === 'ttft') value.title = '服务端记录的首 Token 耗时';
+      if (key === 'speed' || key === 'average_speed') value.title = t('rateHint');
       return cell;
     }));
-    if (!visible.length || !conversation) metrics.append(element('p', visible.length ? '打开对话后可查看会话指标。' : '可在布局设置中启用指标。', 'agy-usage-muted'));
+    if (!visible.length || !conversation) metrics.append(element('p', t(visible.length ? 'openConversation' : 'enableMetrics'), 'agy-usage-muted'));
   }
 
   function renderQuotas() {
     const {buckets = [], fetched, stale} = snapshot || {};
     plan.textContent = snapshot?.plan || '';
-    quotaStatus.textContent = stale && fetched ? `刷新失败 · ${clock.format(fetched * 1000)}`
-      : fetched ? `更新于 ${clock.format(fetched * 1000)}` : '';
+    quotaStatus.textContent = fetched ? t(stale ? 'stale' : 'updated', clock.format(fetched * 1000)) : '';
     help.hidden = !buckets.length;
     helpTitle.textContent = !stale && buckets.some(b => !b.stale && b.reset) && !buckets.some(b => b.rate != null)
-      ? '速率样本不足 · 查看估算说明' : '速率和预占说明';
+      ? t('notEnoughSamples') : t('quotaHelp');
     pools.replaceChildren();
     if (!buckets.length) {
-      pools.append(element('p', snapshot ? '暂未取得账号配额' : '正在读取额度…', 'agy-usage-muted'));
+      pools.append(element('p', t(snapshot ? 'quotaMissing' : 'loading'), 'agy-usage-muted'));
       return;
     }
     const groups = new Map();
@@ -171,10 +183,10 @@
       }
       const row = element('div', '', 'agy-usage-bucket');
       const caption = element('div', '', 'agy-usage-row');
-      const windowLabel = ({'5h': '5 小时', weekly: '周额度'})[bucket.window] || bucket.window || '额度';
+      const windowLabel = ({'5h': t('fiveHours'), weekly: t('weekly')})[bucket.window] || bucket.window || t('quota');
       const balance = element('span', '', 'agy-usage-balance');
-      balance.append(element('span', `已用 ${formatPct(100 - bucket.remaining)}`),
-        element('strong', `剩余 ${formatPct(bucket.remaining)}`));
+      balance.append(element('span', t('used', formatPct(100 - bucket.remaining))),
+        element('strong', t('left', formatPct(bucket.remaining))));
       caption.append(element('span', windowLabel), balance);
       const bar = element('div', '', 'agy-usage-meter');
       bar.setAttribute('aria-hidden', 'true');
@@ -185,15 +197,17 @@
       reserved.style.width = `${bucket.estimate || 0}%`;
       bar.append(used, reserved);
       const meta = element('div', '', 'agy-usage-row agy-usage-meta');
-      const reset = element('span', '未提供重置时间');
+      const reset = element('span', t('resetUnknown'));
       if (bucket.reset) {
         reset.dataset.reset = String(bucket.reset);
-        reset.title = `${calendar.format(bucket.reset * 1000)} 重置`;
+        reset.title = t('resetsAt', calendar.format(bucket.reset * 1000));
       }
-      const rate = bucket.rate == null ? '' : `${percent.format(bucket.rate)} 个百分点/小时`;
-      const estimate = bucket.estimate == null ? '' : `预占估算 ${formatPct(bucket.estimate)}`;
+      const rate = bucket.rate == null ? '' : t('rate', percent.format(bucket.rate));
+      const estimate = bucket.estimate == null ? '' : t('reserved', formatPct(bucket.estimate));
       meta.append(reset, element('span', [estimate, rate].filter(Boolean).join(' · ')));
       row.append(caption, bar, meta);
+      if (bucket.forecast != null) row.append(element('div', bucket.exhaust_at ?
+        t('exhaust', calendar.format(bucket.exhaust_at * 1000)) : t('atReset', formatPct(bucket.forecast)), 'agy-usage-forecast'));
       groups.get(bucket.pool).append(row);
     }
     updateCountdowns();
@@ -203,32 +217,124 @@
     for (const node of pools.querySelectorAll('[data-reset]')) {
       const minutes = Math.ceil((Number(node.dataset.reset) - Date.now() / 1000) / 60);
       const hours = Math.floor(minutes / 60);
-      const label = minutes <= 0 ? '已到重置时间，等待刷新' : `${hours ? `${hours} 小时 ` : ''}${minutes % 60} 分钟后重置`;
+      const value = [hours > 0 ? hoursFormat.format(hours) : null, minutesFormat.format(minutes % 60)].filter(Boolean).join(' ');
+      const label = minutes <= 0 ? t('resetDue') : t('resetsIn', value);
       if (node.textContent !== label) node.textContent = label;
     }
   }
 
-  function position() {
-    const anchor = trigger.getBoundingClientRect();
-    panel.style.top = `${Math.round(anchor.bottom + 8)}px`;
-    panel.style.right = `${Math.max(12, Math.min(Math.round(window.innerWidth - anchor.right), window.innerWidth - 417))}px`;
-    panel.style.maxHeight = `calc(100dvh - ${Math.round(anchor.bottom + 20)}px)`;
+  const contextColors = ['#63a6f9', '#827edc', '#56bcde', '#5d8ed0', '#a18ad2', '#79c6ad', '#7e9caf', '#e2a381', '#9ca4b6'];
+  const groupKinds = ['chat_messages', 'system_prompt', 'tools', 'mcp_tools', 'rules', 'skills', 'plugins', 'subagents'];
+  function renderContext() {
+    const {context, subagents, input, cache_read, output} = snapshot?.session || {};
+    contextInfo.replaceChildren();
+    if (context) {
+      const occupancy = 100 * context.used / context.limit;
+      const total = `${integer.format(context.used)} / ${integer.format(context.limit)}`;
+      const hero = element('div', '', 'agy-context-hero');
+      const gauge = element('div', '', 'agy-context-gauge');
+      gauge.setAttribute('aria-hidden', 'true');
+      const tube = element('div', '', 'agy-context-vial agy-context-vial-detail');
+      tube.style.setProperty('--fill', `${Math.min(100, occupancy)}%`);
+      tube.toggleAttribute('data-critical', occupancy >= 85);
+      const ticks = element('div', '', 'agy-context-ticks');
+      for (const share of [.75, .5, .25]) {
+        ticks.append(element('span', `${percent.format(context.limit * share / 1000)}k`));
+      }
+      gauge.append(tube, ticks);
+      const stats = element('div', '', 'agy-context-stats');
+      const caption = element('div', '', 'agy-usage-row agy-context-caption');
+      caption.append(element('strong', formatPct(occupancy)), element('span', total));
+      stats.append(caption);
+      hero.append(gauge, stats);
+      contextInfo.append(hero);
+      const counts = new Map();
+      for (const group of context.groups) {
+        const kind = groupKinds.includes(group.kind) ? group.kind : 'other';
+        counts.set(kind, (counts.get(kind) || 0) + group.tokens);
+      }
+      const slices = [...counts].sort((a, b) => b[1] - a[1]);
+      const sum = slices.reduce((total, [, tokens]) => total + tokens, 0);
+      if (sum) {
+        const bar = element('div', '', 'agy-usage-meter agy-context-meter');
+        bar.setAttribute('aria-hidden', 'true');
+        const breakdown = element('div', '', 'agy-context-groups');
+        for (const [kind, tokens] of slices) {
+          const color = contextColors[groupKinds.includes(kind) ? groupKinds.indexOf(kind) : 8];
+          const slice = element('span');
+          slice.style.width = `${100 * tokens / sum}%`;
+          slice.style.background = color;
+          bar.append(slice);
+          const entry = element('div', '', 'agy-context-group');
+          const dot = element('i');
+          dot.style.background = color;
+          entry.append(dot, element('span', t(kind)), element('strong', integer.format(tokens)));
+          breakdown.append(entry);
+        }
+        stats.append(bar, breakdown);
+      }
+    } else contextInfo.append(element('p', t('contextEmpty'), 'agy-usage-muted'));
+    if (subagents?.count) {
+      const attribution = element('div', '', 'agy-context-attribution agy-usage-row');
+      const main = output == null ? '—' : integer.format((input ?? 0) + (cache_read ?? 0) + output);
+      const child = subagents.measured ? integer.format(subagents.tokens) : '—';
+      attribution.append(element('span', `${t('mainAgent')} · ${main}`),
+        element('span', `${t('subagents')} · ${child} (${t('measured', subagents.measured, subagents.count)})`));
+      contextInfo.append(attribution);
+    }
   }
 
-  panel.addEventListener('beforetoggle', event => { if (event.newState === 'open') position(); });
+  function position() {
+    const rect = anchor.getBoundingClientRect();
+    const below = innerHeight - rect.bottom;
+    const above = rect.top;
+    const opensAbove = below < 330 && above > below;
+    panel.style.top = opensAbove ? 'auto' : `${Math.round(rect.bottom + 8)}px`;
+    panel.style.bottom = opensAbove ? `${Math.round(innerHeight - rect.top + 8)}px` : 'auto';
+    panel.style.right = `${Math.max(12, Math.min(Math.round(innerWidth - rect.right), innerWidth - 417))}px`;
+    panel.style.maxHeight = `${Math.max(50, (opensAbove ? above : below) - 20)}px`;
+  }
+
+  function render() {
+    if (!dirty) return;
+    dirty = false;
+    renderContext();
+    renderQuotas();
+    renderMetrics();
+  }
+  for (const control of [trigger, contextTrigger]) control.addEventListener('click', () => { anchor = control; });
+  panel.addEventListener('beforetoggle', event => {
+    clearInterval(interval);
+    if (event.newState === 'open') {
+      anchor = event.source || anchor;
+      render();
+      position();
+      updateCountdowns();
+      interval = setInterval(updateCountdowns, 15000);
+    }
+  });
   window.addEventListener('resize', position);
-  const interval = setInterval(updateCountdowns, 15000);
 
   window.__agyUsage = {
     publish(next, saved) {
-      const toolbar = [...document.querySelectorAll('[data-testid="pane-titlebar-toolbar"]')]
-        .find(node => node.getClientRects().length);
+      const currentRoute = location.pathname.match(/^\/c\/([^/]+)$/)?.[1];
+      const visible = node => node.getClientRects().length;
+      const pane = [...document.querySelectorAll('[data-testid="conversation-view"]')]
+        .find(node => visible(node) && (!node.dataset.cascadeId || node.dataset.cascadeId === currentRoute));
+      const toolbar = [...(pane || document).querySelectorAll('[data-testid="pane-titlebar-toolbar"]')].find(visible) ||
+        [...document.querySelectorAll('[data-testid="pane-titlebar-toolbar"]')].find(visible);
+      const model = [...(pane || document).querySelectorAll('[data-testid="model-selector-trigger"]')].find(visible);
+      const row = model?.parentElement;
+      if (contextTrigger.parentElement !== (row || null)) {
+        if (anchor === contextTrigger && panel.matches(':popover-open')) panel.hidePopover();
+        if (row) row.append(contextTrigger);
+        else contextTrigger.remove();
+      }
       if (trigger.parentElement !== toolbar) {
-        if (panel.matches(':popover-open')) panel.hidePopover();
+        if (anchor === trigger && panel.matches(':popover-open')) panel.hidePopover();
         if (toolbar) toolbar.prepend(trigger);
         else trigger.remove();
       }
-      const currentRoute = location.pathname.match(/^\/c\/([^/]+)$/)?.[1];
       if (next?.conversation && next.conversation !== currentRoute) next = null;
       if (next && !next.conversation && currentRoute) next = {...next, conversation: currentRoute};
       const stored = JSON.stringify(saved);
@@ -242,11 +348,22 @@
       if (nextSignature !== signature) {
         snapshot = next;
         signature = nextSignature;
-        renderQuotas();
-        renderMetrics();
+        dirty = true;
+        if (panel.matches(':popover-open')) render();
         const usable = (next?.buckets || []).filter(bucket => !bucket.stale);
-        const label = usable.length ? `额度 ${formatPct(Math.min(...usable.map(bucket => bucket.remaining)))}` : '额度';
+        const label = usable.length ? `${t('quota')} ${formatPct(Math.min(...usable.map(bucket => bucket.remaining)))}` : t('quota');
         if (trigger.textContent !== label) trigger.textContent = label;
+        const context = next?.session?.context;
+        const fill = context ? 100 * context.used / context.limit : 0;
+        const amount = context ? formatPct(fill) : '—';
+        if (contextLabel.textContent !== amount) contextLabel.textContent = amount;
+        const contextTitle = context ? `${t('context')} · ${integer.format(context.used)} / ${integer.format(context.limit)}` : `${t('context')} · ${t('contextEmpty')}`;
+        if (contextTrigger.title !== contextTitle) {
+          contextTrigger.title = contextTitle;
+          contextTrigger.setAttribute('aria-label', contextTitle);
+        }
+        vial.style.setProperty('--fill', `${Math.min(100, fill)}%`);
+        vial.toggleAttribute('data-critical', fill >= 85);
       }
       return pending ? JSON.parse(pending) : null;
     },
@@ -254,6 +371,7 @@
       clearInterval(interval);
       window.removeEventListener('resize', position);
       trigger.remove();
+      contextTrigger.remove();
       panel.remove();
       style.remove();
     }
